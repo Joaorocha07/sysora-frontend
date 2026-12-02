@@ -1,7 +1,8 @@
 'use client';
 
 import { AlertCircle, Check, Eye, EyeOff, Lock, X } from 'lucide-react';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { documentStatus, maskDocument } from '@/lib/document';
 import { initials } from '@/lib/format';
 
@@ -86,6 +87,140 @@ export function Modal({ title, description, onClose, children, footer, wide }: {
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>
+  );
+}
+
+// ============ Select com lista estilizada ============
+// Substitui o <select> nativo quando a lista de opções precisa do visual do
+// sistema. A lista abre num portal no <body> (o .modal rola e cortaria) e
+// abre para cima quando não cabe embaixo. Teclado: setas, Enter, Esc.
+export type SelectOption = { value: string; label: string; hint?: string; muted?: boolean };
+
+export function SelectMenu({ value, options, onChange, placeholder = 'Escolha', ariaLabel, disabled, className, style }: {
+  value: string; options: SelectOption[]; onChange: (value: string) => void; placeholder?: string; ariaLabel?: string;
+  disabled?: boolean; className?: string; style?: CSSProperties;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
+  const selected = options.find((o) => o.value === value);
+
+  const place = useCallback(() => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    // Abre para cima só se embaixo não cabe e em cima cabe mais.
+    const up = below < 220 && above > below;
+    // Botão estreito (filtro em chip): a lista fica com no mínimo 200px, sem sair da tela.
+    const width = Math.min(Math.max(rect.width, 200), window.innerWidth - 16);
+    setPos({
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)), width,
+      ...(up ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }),
+      maxHeight: Math.min(280, up ? above : below),
+    });
+  }, []);
+
+  function openMenu() {
+    place();
+    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
+    setOpen(true);
+  }
+  function close(focus = true) {
+    setOpen(false);
+    if (focus) buttonRef.current?.focus();
+  }
+  function pick(option: SelectOption) {
+    onChange(option.value);
+    close();
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!buttonRef.current?.contains(target) && !listRef.current?.contains(target)) close(false);
+    };
+    // Rolou a página/modal ou mudou o tamanho: reposiciona junto do botão.
+    const onMove = () => place();
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('resize', onMove);
+    window.addEventListener('scroll', onMove, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('resize', onMove);
+      window.removeEventListener('scroll', onMove, true);
+    };
+  }, [open, place]);
+
+  // Mantém a opção ativa visível ao navegar pelo teclado.
+  useEffect(() => {
+    if (open) listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, active]);
+
+  function onKeyDown(e: ReactKeyboardEvent) {
+    if (disabled) return;
+    if (!open) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); openMenu(); }
+      return;
+    }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === 'Tab') close(false);
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(options.length - 1, i + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(0, i - 1)); }
+    else if (e.key === 'Home') { e.preventDefault(); setActive(0); }
+    else if (e.key === 'End') { e.preventDefault(); setActive(options.length - 1); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (options[active]) pick(options[active]); }
+  }
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={`select select-menu-btn${open ? ' open' : ''}${className ? ` ${className}` : ''}`}
+        style={style}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        onClick={() => { if (!disabled) { if (open) close(); else openMenu(); } }}
+        onKeyDown={onKeyDown}
+      >
+        <span className={selected && !selected.muted ? '' : 'placeholder'}>{selected?.label ?? placeholder}</span>
+      </button>
+      {open && pos && createPortal(
+        <div
+          ref={listRef}
+          className="select-menu"
+          role="listbox"
+          style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight }}
+        >
+          {options.map((o, i) => (
+            <button
+              key={o.value}
+              type="button"
+              role="option"
+              aria-selected={o.value === value}
+              data-index={i}
+              className={`${i === active ? 'active' : ''}${o.muted ? ' muted' : ''}`}
+              onMouseEnter={() => setActive(i)}
+              // mousedown: escolhe antes do botão perder o foco.
+              onMouseDown={(e) => { e.preventDefault(); pick(o); }}
+            >
+              <span>
+                {o.label}
+                {o.hint && <small>{o.hint}</small>}
+              </span>
+              {o.value === value && <Check size={15} />}
+            </button>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 

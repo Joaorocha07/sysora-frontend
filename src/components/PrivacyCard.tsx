@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Cookie, Download, ShieldCheck } from 'lucide-react';
-import { Field, FormError, useToast } from './ui';
+import { Field, FormError, useToast, SelectMenu } from './ui';
 import { errorMessage, privacyApi, type PrivacyRequest } from '@/lib/api';
 import { openCookiePreferences } from '@/lib/consent';
 import { PRIVACY_REQUEST_TYPES, type PrivacyRequestType } from '@/lib/legal';
@@ -85,9 +85,8 @@ export default function PrivacyCard() {
       <form className="stack" style={{ gap: 12 }} onSubmit={submit}>
         <FormError message={error} />
         <Field label="Fazer um pedido sobre os seus dados">
-          <select className="select" value={type} onChange={(e) => setType(e.target.value as PrivacyRequestType)}>
-            {(Object.keys(PRIVACY_REQUEST_TYPES) as PrivacyRequestType[]).map((t) => <option key={t} value={t}>{PRIVACY_REQUEST_TYPES[t]}</option>)}
-          </select>
+          <SelectMenu value={type} onChange={(v) => setType(v as PrivacyRequestType)}
+            options={(Object.keys(PRIVACY_REQUEST_TYPES) as PrivacyRequestType[]).map((t) => ({ value: t, label: PRIVACY_REQUEST_TYPES[t] }))} />
         </Field>
         {type === 'DELETION' && (
           <p className="form-error" style={{ margin: 0 }}>

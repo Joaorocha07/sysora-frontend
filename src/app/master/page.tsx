@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight, Banknote, Building2, CreditCard, Globe, Pencil, Plus, Search, Sparkles, Trash2, TrendingUp } from 'lucide-react';
-import { Avatar, ConfirmDialog, Empty, Field, FormError, Loading, Modal, PageHead, Switch, useToast, PasswordInput, DocumentInput } from '@/components/ui';
+import { Avatar, ConfirmDialog, Empty, Field, FormError, Loading, Modal, PageHead, Switch, useToast, PasswordInput, DocumentInput, SelectMenu } from '@/components/ui';
 import { adminApi, errorMessage, type AdminCompany, type AdminStats, type PlanId, type Subscription, type SubscriptionStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { brDate, maskPhone, money } from '@/lib/format';
@@ -148,9 +148,8 @@ function EditCompanyModal({ company, onClose, onSaved }: { company: AdminCompany
         <div className="eyebrow">Assinatura</div>
         <Field label="Plano" hint={sub.maxCompanies > 1 ? 'Com 2 empresas na conta não é possível voltar para o Inicial.' : undefined}><PlanPicker value={plan} onChange={setPlan} /></Field>
         <Field label="Status da assinatura">
-          <select className="select" value={status} onChange={(e) => setStatus(e.target.value as SubscriptionStatus)}>
-            {(Object.keys(STATUS_LABEL) as SubscriptionStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-          </select>
+          <SelectMenu value={status} onChange={(v) => setStatus(v as SubscriptionStatus)}
+            options={(Object.keys(STATUS_LABEL) as SubscriptionStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] }))} />
         </Field>
         <Switch checked={complimentary} onChange={setComplimentary} label="Cortesia (sem cobrança)" description="Para testes e parceiros: o plano funciona normalmente, mas a conta não entra na receita nem nas contas pagantes." />
         <div className="divider" />

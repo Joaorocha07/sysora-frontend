@@ -44,7 +44,23 @@ export type LoginResponse = Session | { status: 'select-company'; preAuthToken: 
 // Login com Google de um e-mail sem conta: o token conclui o cadastro sem senha.
 export type GoogleLoginResponse = LoginResponse | { status: 'signup-required'; signupToken: string; email: string; name: string; avatarUrl: string | null };
 
-export type Member = { membershipId: string; id: string; name: string; email: string; phone: string | null; avatarUrl: string | null; role: Role; active: boolean; createdAt: string };
+export type Member = {
+  membershipId: string; id: string; name: string; email: string; phone: string | null; avatarUrl: string | null; role: Role; active: boolean; createdAt: string;
+  // Sócio: administrador com menos poder (data de entrada e % do lucro). owner = admin principal.
+  partner?: { since: string; sharePct: number } | null;
+  owner?: boolean;
+  // Telas liberadas (nulo = todas do perfil). Chaves em lib/screens.ts.
+  screens?: string[] | null;
+};
+// Convite pessoal: perfil já configurado; a pessoa completa o cadastro pelo link.
+export type TeamInvite = {
+  id: string; code: string; label: string | null; role: Role;
+  partner: { since: string; sharePct: number } | null; screens: string[] | null;
+  expiresAt: string; createdAt: string;
+};
+export type TeamInviteInput = { label?: string | null; role: Role; partner?: { since: string; sharePct: number } | null; screens?: string[] | null };
+// O que a pessoa logada pode ver.
+export type MyAccess = { owner: boolean; partner: boolean; screens: string[] | null };
 
 export type Client = {
   id: string; name: string; phone: string; email: string | null; birthday: string | null; notes: string | null;
@@ -74,7 +90,15 @@ export type Service = {
   accessEmail?: string | null;
   // Custo mensal da conta em centavos (só produto). 0 = sem custo.
   costCents?: number;
+  // Grupo do produto (ex.: "ChatGPT"): contas diferentes do mesmo produto
+  // contam como a mesma assinatura (trocar de conta = renovação).
+  productGroupId?: string | null;
+  group?: { id: string; name: string } | null;
+  // Vencimento mensal do custo da conta (conta a pagar no Financeiro).
+  bill?: { id: string; dueDate: string } | null;
 };
+// Grupo de produto cadastrado pela empresa (escolhido num select no produto).
+export type ProductGroup = { id: string; name: string; _count?: { services: number } };
 
 // Lucro por conta de acesso (produto): pessoas em dia, receita, custo e lucro.
 // O custo só é cobrado quando a conta tem ao menos uma pessoa logada.
@@ -82,6 +106,8 @@ export type AccountReport = {
   id: string; name: string; accessEmail: string | null; active: boolean;
   priceCents: number; unitCostCents: number;
   activeClients: number; revenueCents: number; costCents: number; profitCents: number;
+  // Vencimento do custo no mês atual (dueOn) e o pagamento dele. Nulo: sem vencimento cadastrado.
+  bill: { id: string; dueDate: string; month: string; dueOn: string | null; payment: { date: string; amountCents: number } | null } | null;
 };
 export type AccountsReport = {
   accounts: AccountReport[];
@@ -393,12 +419,14 @@ type Credentials = { email: string; password: string } | { googleToken: string }
 // acceptTerms: aceite dos Termos de Uso e da Política de Privacidade (LGPD), obrigatório no backend.
 export type RegisterCompanyInput = { plan: PlanId; companyName: string; name: string; phone?: string | null; acceptTerms: true } & Credentials;
 export type RegisterEmployeeInput = { inviteCode: string; name: string; phone?: string | null; acceptTerms: true } & Credentials;
+// personal: código de convite pessoal (entra direto com o perfil, sem aprovação).
+export type InviteLookup = { name: string; subscriptionActive: boolean; personal: { profile: string; label: string | null } | null };
 
 export const authApi = {
   signupConfig: () => get<{ companySignup: boolean }>('/auth/signup-config'),
   register: async (input: RegisterCompanyInput) => keep(await send<Session>('POST', '/auth/register', input)),
-  registerEmployee: (input: RegisterEmployeeInput) => send<{ message: string }>('POST', '/auth/register-employee', input),
-  lookupInvite: (code: string) => get<{ name: string; subscriptionActive: boolean }>(`/auth/invite/${encodeURIComponent(code)}`),
+  registerEmployee: (input: RegisterEmployeeInput) => send<{ message: string; joined?: boolean }>('POST', '/auth/register-employee', input),
+  lookupInvite: (code: string) => get<InviteLookup>(`/auth/invite/${encodeURIComponent(code)}`),
   async login(email: string, password: string): Promise<LoginResponse> {
     const result = await send<LoginResponse>('POST', '/auth/login', { email, password });
     return 'accessToken' in result ? keep(result) : result;
@@ -519,7 +547,10 @@ export const subscriptionsApi = {
     get<{ paid: boolean }>(`/subscriptions/pix/${paymentId}/status`),
 };
 
-export type MemberInput = { name: string; email: string; phone?: string | null; password: string; role: Role };
+export type MemberInput = {
+  name: string; email: string; phone?: string | null; password: string; role: Role;
+  partner?: { since: string; sharePct: number } | null; screens?: string[] | null;
+};
 export const usersApi = {
   list: () => get<{ users: Member[] }>('/users').then((r) => r.users),
   create: (input: MemberInput) => send<{ user: Member }>('POST', '/users', input).then((r) => r.user),
@@ -527,7 +558,12 @@ export const usersApi = {
     send<{ user: Member }>('PATCH', `/users/${membershipId}`, input).then((r) => r.user),
   remove: (membershipId: string) => send('DELETE', `/users/${membershipId}`),
   pending: () => get<{ users: Member[] }>('/users/pending').then((r) => r.users),
-  approve: (membershipId: string, role: Role) => send<{ user: Member }>('POST', `/users/${membershipId}/approve`, { role }).then((r) => r.user),
+  approve: (membershipId: string, role: Role, screens?: string[] | null) =>
+    send<{ user: Member }>('POST', `/users/${membershipId}/approve`, { role, screens }).then((r) => r.user),
+  access: () => get<MyAccess>('/users/me/access'),
+  invites: () => get<{ invites: TeamInvite[] }>('/users/invites').then((r) => r.invites),
+  createInvite: (input: TeamInviteInput) => send<{ invite: TeamInvite }>('POST', '/users/invites', input).then((r) => r.invite),
+  cancelInvite: (id: string) => send('DELETE', `/users/invites/${id}`),
   reject: (membershipId: string) => send('POST', `/users/${membershipId}/reject`),
 };
 
@@ -553,24 +589,95 @@ export const emailCodesApi = {
 // atual de cada cliente e quantos ele já pagou (periods).
 export type ClientSubscription = {
   id: string; clientId: string; serviceId: string | null; name: string; priceCents: number;
+  // Conta vendida: a compra e as renovações da mesma conta têm o mesmo lineId
+  // (nulo nos registros antigos).
+  lineId: string | null;
   startDate: string; dueDate: string; source: Source; notes: string | null; canceledAt: string | null; createdAt: string;
   client: { id: string; name: string; phone: string };
-  service: { id: string; name: string; accessEmail: string | null } | null;
+  service: { id: string; name: string; accessEmail: string | null; productGroupId?: string | null; group?: { id: string; name: string } | null } | null;
   periods?: number;
 };
 export type ClientSubscriptionInput = {
   clientId: string; serviceId?: string | null; name?: string; priceCents?: number; startDate: string; dueDate?: string; months?: number; notes?: string | null;
+  // Venda de várias contas de uma vez (mesmas datas), cada uma com seu valor.
+  items?: { serviceId?: string | null; name?: string; priceCents?: number }[];
 };
 export const clientSubscriptionsApi = {
   list: () => get<{ subscriptions: ClientSubscription[] }>('/client-subscriptions').then((r) => r.subscriptions),
   ofClient: (clientId: string) => get<{ subscriptions: ClientSubscription[] }>(`/client-subscriptions/client/${clientId}`).then((r) => r.subscriptions),
-  create: (input: ClientSubscriptionInput) => send<{ subscription: ClientSubscription }>('POST', '/client-subscriptions', input).then((r) => r.subscription),
+  // Pagamentos (compras e renovações) com data da compra a partir de `from` (painel).
+  periodsSince: (from: string) => get<{ subscriptions: ClientSubscription[] }>(`/client-subscriptions/periods?from=${from}`).then((r) => r.subscriptions),
+  create: (input: ClientSubscriptionInput) => send<{ subscriptions: ClientSubscription[] }>('POST', '/client-subscriptions', input).then((r) => r.subscriptions),
+  // Renova a venda inteira (várias contas) de uma vez; serviceId troca a conta.
+  renewBatch: (input: { items: { id: string; serviceId?: string; priceCents?: number }[]; months?: number; notes?: string | null }) =>
+    send<{ subscriptions: ClientSubscription[] }>('POST', '/client-subscriptions/renew-batch', input).then((r) => r.subscriptions),
   renew: (id: string, input: { startDate?: string; months?: number; priceCents?: number; notes?: string | null }) =>
     send<{ subscription: ClientSubscription }>('POST', `/client-subscriptions/${id}/renew`, input).then((r) => r.subscription),
   update: (id: string, input: Partial<Pick<ClientSubscriptionInput, 'serviceId' | 'name' | 'priceCents' | 'startDate' | 'dueDate' | 'notes'>>) =>
     send<{ subscription: ClientSubscription }>('PATCH', `/client-subscriptions/${id}`, input).then((r) => r.subscription),
   cancel: (id: string) => send<{ subscription: ClientSubscription }>('POST', `/client-subscriptions/${id}/cancel`).then((r) => r.subscription),
   remove: (id: string) => send('DELETE', `/client-subscriptions/${id}`),
+};
+
+// Financeiro (empresas com assinaturas liberadas, ex.: Hype; só admin).
+export type FinanceIncome = {
+  id: string; kind: 'subscription' | 'appointment'; date: string; description: string;
+  client: { id: string; name: string } | null; cents: number; source: Source | null;
+};
+export type CompanyExpense = {
+  id: string; description: string; amountCents: number; date: string; category: string | null; notes: string | null;
+  // Gasto criado ao marcar uma conta como paga.
+  billId: string | null; billMonth: string | null;
+  // Custo de conta de acesso calculado para um mês passado (não é um lançamento: não edita nem apaga).
+  estimated?: boolean;
+};
+export type FinanceSummary = {
+  from: string; to: string;
+  totals: { revenueCents: number; expensesCents: number; profitCents: number; sales: number; expenses: number };
+  income: FinanceIncome[];
+  expenses: CompanyExpense[];
+  categories: { name: string; cents: number }[];
+  // Divisão com os sócios (cada um conta a partir da data de entrada).
+  partners: PartnerSplit[];
+  // Preenchido quando quem vê é o sócio (visão a partir da entrada, só leitura).
+  viewer: FinancePartner | null;
+};
+export type FinancePartner = { membershipId: string; userId: string; name: string; email: string; role: Role; since: string; sharePct: number };
+export type PartnerSplit = {
+  membershipId: string; name: string; since: string; sharePct: number;
+  revenueCents: number; expensesCents: number; profitCents: number;
+  shareProfitCents: number; shareExpensesCents: number; restProfitCents: number; restExpensesCents: number;
+};
+// Conta a pagar. recurring: vence todo mês no dia de dueDate (a partir do mês dele).
+export type Bill = {
+  id: string; name: string; amountCents: number; dueDate: string; recurring: boolean; category: string | null; notes: string | null;
+  // Conta de acesso do catálogo (custo e vencimento editados no produto).
+  serviceId?: string | null;
+};
+export type BillInput = Omit<Bill, 'id' | 'serviceId'>;
+export type BillOfMonth = Bill & { month: string; dueOn: string; payment: { id: string; date: string; amountCents: number } | null };
+export type BillsOfMonth = { month: string; bills: BillOfMonth[]; totals: { totalCents: number; paidCents: number; openCents: number; overdue: number } };
+export type CompanyExpenseInput = { description: string; amountCents: number; date: string; category?: string | null; notes?: string | null };
+
+export const financeApi = {
+  summary: (from: string, to: string) => get<FinanceSummary>(`/finance/summary?from=${from}&to=${to}`),
+  bills: (month: string) => get<BillsOfMonth>(`/finance/bills?month=${month}`),
+  createBill: (input: BillInput) => send<{ bill: Bill }>('POST', '/finance/bills', input).then((r) => r.bill),
+  updateBill: (id: string, input: Partial<BillInput>) => send<{ bill: Bill }>('PATCH', `/finance/bills/${id}`, input).then((r) => r.bill),
+  removeBill: (id: string) => send('DELETE', `/finance/bills/${id}`),
+  // Marca como paga no mês: já registra o gasto.
+  payBill: (id: string, input: { month: string; date?: string; amountCents?: number }) =>
+    send<{ expense: CompanyExpense }>('POST', `/finance/bills/${id}/pay`, input).then((r) => r.expense),
+  unpayBill: (id: string, month: string) => send('DELETE', `/finance/bills/${id}/pay?month=${month}`),
+  createExpense: (input: CompanyExpenseInput) => send<{ expense: CompanyExpense }>('POST', '/finance/expenses', input).then((r) => r.expense),
+  updateExpense: (id: string, input: Partial<CompanyExpenseInput>) => send<{ expense: CompanyExpense }>('PATCH', `/finance/expenses/${id}`, input).then((r) => r.expense),
+  removeExpense: (id: string) => send('DELETE', `/finance/expenses/${id}`),
+  // Sócio logado (nulo = dono/admin com a visão completa).
+  me: () => get<{ partner: FinancePartner | null }>('/finance/me').then((r) => r.partner),
+  partners: () => get<{ partners: FinancePartner[] }>('/finance/partners').then((r) => r.partners),
+  setPartner: (membershipId: string, input: { since: string; sharePct: number }) =>
+    send<{ partner: FinancePartner }>('PUT', `/finance/partners/${membershipId}`, input).then((r) => r.partner),
+  removePartner: (membershipId: string) => send('DELETE', `/finance/partners/${membershipId}`),
 };
 
 // Página pública do link de agendamento mandado pelo bot (sem login).
@@ -649,13 +756,23 @@ export const clientsApi = {
   remove: (id: string) => send('DELETE', `/clients/${id}`),
 };
 
-export type ServiceInput = { kind?: ServiceKind; name: string; description?: string | null; durationMinutes: number; priceCents: number; costCents?: number; active?: boolean; position?: number; accessEmail?: string | null };
+export type ServiceInput = { kind?: ServiceKind; name: string; description?: string | null; durationMinutes: number; priceCents: number; costCents?: number; active?: boolean; position?: number; accessEmail?: string | null; productGroupId?: string | null; billDueDate?: string | null };
 export const servicesApi = {
   list: () => get<{ services: Service[] }>('/services').then((r) => r.services),
   accountsReport: () => get<AccountsReport>('/services/accounts-report'),
+  // "Pago" do custo da conta no mês atual: já registra o gasto no Financeiro.
+  payBill: (id: string) => send('POST', `/services/${id}/pay`, {}),
+  // Renovar a conta: paga o mês (gasto de hoje). Sem vencimento, hoje vira o dia de vencimento.
+  renewBill: (id: string) => send<{ month: string }>('POST', `/services/${id}/renew`, {}),
+  unpayBill: (id: string) => send('DELETE', `/services/${id}/pay`),
   create: (input: ServiceInput) => send<{ service: Service }>('POST', '/services', input).then((r) => r.service),
   update: (id: string, input: Partial<ServiceInput>) => send<{ service: Service }>('PATCH', `/services/${id}`, input).then((r) => r.service),
   remove: (id: string) => send('DELETE', `/services/${id}`),
+  // Grupos de produto (ex.: "ChatGPT"): juntam contas do mesmo produto nas assinaturas.
+  groups: () => get<{ groups: ProductGroup[] }>('/services/groups').then((r) => r.groups),
+  createGroup: (name: string) => send<{ group: ProductGroup }>('POST', '/services/groups', { name }).then((r) => r.group),
+  renameGroup: (id: string, name: string) => send<{ group: ProductGroup }>('PATCH', `/services/groups/${id}`, { name }).then((r) => r.group),
+  removeGroup: (id: string) => send('DELETE', `/services/groups/${id}`),
   // Texto sugerido pela IA para a descrição (não salva nada).
   improveDescription: (input: { kind?: ServiceKind; name: string; description?: string | null; priceCents?: number; durationMinutes?: number }) =>
     send<{ description: string }>('POST', '/services/improve-description', input).then((r) => r.description),
@@ -687,6 +804,8 @@ export const conversationsApi = {
   reply: (clientId: string, text: string) => send<{ bot: BotState }>('POST', `/conversations/${clientId}/reply`, { text }),
   resumeBot: (clientId: string) => send<{ bot: BotState }>('POST', `/conversations/${clientId}/resume-bot`),
   archive: (clientId: string, archived: boolean) => send<{ archivedAt: string | null }>('POST', `/conversations/${clientId}/archive`, { archived }),
+  // Zera as não lidas de todas as conversas.
+  readAll: () => send<{ count: number }>('POST', '/conversations/read-all').then((r) => r.count),
 };
 
 // Insights do atendimento (aba Atendimento do painel). heat[diaDaSemana][hora] = mensagens recebidas.

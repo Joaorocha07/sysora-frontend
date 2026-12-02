@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Plus, Search, UserPlus } from 'lucide-react';
 import ClientFormModal from './ClientFormModal';
-import { Field, FormError, Modal } from './ui';
+import { Field, FormError, Modal, SelectMenu } from './ui';
 import {
   ApiError, appointmentsApi, clientsApi, errorMessage, servicesApi, usersApi,
   type Appointment, type Client, type Member, type Service,
@@ -196,10 +196,8 @@ export default function AppointmentModal({ appointment, defaultDate, defaultClie
 
         <div className="grid-2">
           <Field label="Profissional (opcional)">
-            <select className="select" value={staffId} onChange={(e) => setStaffId(e.target.value)}>
-              <option value="">Qualquer profissional</option>
-              {staff.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
+            <SelectMenu value={staffId} onChange={setStaffId}
+              options={[{ value: '', label: 'Qualquer profissional' }, ...staff.map((m) => ({ value: m.id, label: m.name }))]} />
           </Field>
           <Field label="Observações">
             <input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="opcional" />

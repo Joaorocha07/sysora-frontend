@@ -5,7 +5,8 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, Download, FileUp, Plus, Search, Users } from 'lucide-react';
 import ClientFormModal from '@/components/ClientFormModal';
 import { TagChips, useStages, useTags } from '@/components/Crm';
-import { Avatar, Empty, Field, FormError, Loading, Modal, PageHead, useToast } from '@/components/ui';
+import { Avatar, Empty, Field, FormError, Loading, Modal, PageHead, useToast, SelectMenu } from '@/components/ui';
+import { useSubscriptionsMode } from '@/components/ClientSubscriptions';
 import { clientsApi, errorMessage, type Client, type ClientImportResult, type ClientImportRow } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { downloadFile, guessColumns, parseCsv, toCsv, type ColumnMap } from '@/lib/csv';
@@ -26,6 +27,8 @@ function Clientes() {
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // Empresa que vende assinaturas não usa agenda: sem a coluna de agendamentos.
+  const showAppointments = useSubscriptionsMode() === false;
 
   const load = useCallback(() => {
     clientsApi.listWithTotal(search || undefined, { tagId: tagId || undefined, stageId: stageId || undefined })
@@ -43,9 +46,9 @@ function Clientes() {
     try {
       const rows = await clientsApi.exportAll();
       const csv = toCsv(
-        ['Nome', 'Telefone', 'E-mail', 'Aniversário', 'Etiquetas', 'Etapa do funil', 'Agendamentos', 'Origem', 'Cadastro', 'Última conversa', 'Observações'],
+        ['Nome', 'Telefone', 'E-mail', 'Aniversário', 'Etiquetas', 'Etapa do funil', ...(showAppointments ? ['Agendamentos'] : []), 'Origem', 'Cadastro', 'Última conversa', 'Observações'],
         rows.map((c) => [
-          c.name, c.phone, c.email, c.birthday ? brDate(c.birthday) : '', c.tags.join(', '), c.stage ?? '', c.appointments,
+          c.name, c.phone, c.email, c.birthday ? brDate(c.birthday) : '', c.tags.join(', '), c.stage ?? '', ...(showAppointments ? [c.appointments] : []),
           c.source === 'BOT' ? 'WhatsApp' : 'Manual', brDate(c.createdAt.slice(0, 10)), c.lastMessageAt ? brDate(c.lastMessageAt.slice(0, 10)) : '', c.notes,
         ]),
       );
@@ -81,16 +84,12 @@ function Clientes() {
               <input className="input" placeholder="Buscar por nome, telefone ou e-mail" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             {Boolean(tags?.length) && (
-              <select className="select" style={{ width: 'auto' }} value={tagId} onChange={(e) => setTagId(e.target.value)} aria-label="Filtrar por etiqueta">
-                <option value="">Todas as etiquetas</option>
-                {tags!.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
+              <SelectMenu className="auto" value={tagId} onChange={setTagId} ariaLabel="Filtrar por etiqueta"
+                options={[{ value: '', label: 'Todas as etiquetas' }, ...tags!.map((t) => ({ value: t.id, label: t.name }))]} />
             )}
             {Boolean(stages?.length) && (
-              <select className="select" style={{ width: 'auto' }} value={stageId} onChange={(e) => setStageId(e.target.value)} aria-label="Filtrar por etapa do funil">
-                <option value="">Todas as etapas</option>
-                {stages!.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
+              <SelectMenu className="auto" value={stageId} onChange={setStageId} ariaLabel="Filtrar por etapa do funil"
+                options={[{ value: '', label: 'Todas as etapas' }, ...stages!.map((s) => ({ value: s.id, label: s.name }))]} />
             )}
           </div>
           {clients && <small className="hide-mobile">{total} {total === 1 ? 'cliente' : 'clientes'}{total > clients.length ? ` (mostrando ${clients.length})` : ''}</small>}
@@ -108,7 +107,7 @@ function Clientes() {
           <div className="table-wrap">
             <table className="table">
               <thead>
-                <tr><th>Cliente</th><th className="hide-mobile">Etiquetas</th><th className="hide-mobile">Origem</th><th className="hide-mobile">Agendamentos</th><th className="hide-mobile">Cadastro</th><th>Última conversa</th></tr>
+                <tr><th>Cliente</th><th className="hide-mobile">Etiquetas</th><th className="hide-mobile">Origem</th>{showAppointments && <th className="hide-mobile">Agendamentos</th>}<th className="hide-mobile">Cadastro</th><th>Última conversa</th></tr>
               </thead>
               <tbody>
                 {clients.map((c) => (
@@ -121,7 +120,7 @@ function Clientes() {
                     </td>
                     <td className="hide-mobile"><TagChips tags={c.tags} max={3} /></td>
                     <td className="hide-mobile">{c.source === 'BOT' ? <span className="badge plain soft"><Bot size={13} />WhatsApp</span> : <span className="badge plain">Manual</span>}</td>
-                    <td className="hide-mobile mono">{c._count?.appointments ?? 0}</td>
+                    {showAppointments && <td className="hide-mobile mono">{c._count?.appointments ?? 0}</td>}
                     <td className="hide-mobile muted">{brDate(c.createdAt.slice(0, 10))}</td>
                     <td>
                       <div className="row">
@@ -256,19 +255,15 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
           <div className="grid-3">
             {FIELDS.map((f) => (
               <Field key={f.id} label={`${f.label}${f.required ? ' *' : ''}`}>
-                <select className="select" value={map[f.id] ?? ''} onChange={(e) => setMap({ ...map, [f.id]: e.target.value === '' ? undefined : Number(e.target.value) })}>
-                  <option value="">{f.required ? 'Escolha a coluna' : 'Não importar'}</option>
-                  {header.map((h, i) => <option key={i} value={i}>{h || `Coluna ${i + 1}`}</option>)}
-                </select>
+                <SelectMenu value={map[f.id] === undefined ? '' : String(map[f.id])} onChange={(v) => setMap({ ...map, [f.id]: v === '' ? undefined : Number(v) })}
+                  options={[{ value: '', label: f.required ? 'Escolha a coluna' : 'Não importar', muted: true }, ...header.map((h, i) => ({ value: String(i), label: h || `Coluna ${i + 1}` }))]} />
               </Field>
             ))}
           </div>
           {Boolean(tags?.length) && (
             <Field label="Etiqueta para todos os importados (opcional)">
-              <select className="select" value={tagId} onChange={(e) => setTagId(e.target.value)}>
-                <option value="">Nenhuma</option>
-                {tags!.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
+              <SelectMenu value={tagId} onChange={setTagId}
+                options={[{ value: '', label: 'Nenhuma', muted: true }, ...tags!.map((t) => ({ value: t.id, label: t.name }))]} />
             </Field>
           )}
           <div className="table-wrap" style={{ border: '1px solid var(--line)', borderRadius: 16 }}>

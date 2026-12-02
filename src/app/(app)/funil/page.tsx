@@ -3,8 +3,10 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type DragEvent } from 'react';
 import { ArrowDown, ArrowUp, Plus, Search, Settings2, Trash2, Trophy } from 'lucide-react';
+import { useSubscriptionsMode } from '@/components/ClientSubscriptions';
 import { TagChips, useStages, useTags } from '@/components/Crm';
-import { Avatar, FormError, Loading, Modal, PageHead, useToast } from '@/components/ui';
+import SubscriptionsBoard from '@/components/SubscriptionsBoard';
+import { Avatar, FormError, Loading, Modal, PageHead, useToast, SelectMenu } from '@/components/ui';
 import { errorMessage, pipelineApi, type PipelineCard, type PipelineStage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { relativeTime } from '@/lib/format';
@@ -12,7 +14,15 @@ import { relativeTime } from '@/lib/format';
 // Cartões por coluna na tela (o resto aparece como "+N"; a busca encontra todos).
 const PER_COLUMN = 80;
 
+// Empresa que vende assinaturas (ex.: Hype): o funil mostra as vendas por
+// situação (Em dia, Vencendo, Vencidas, Canceladas) no lugar das etapas.
 export default function FunilPage() {
+  const subscriptionsMode = useSubscriptionsMode();
+  if (subscriptionsMode === null) return <Loading />;
+  return subscriptionsMode ? <SubscriptionsBoard /> : <StagesFunnel />;
+}
+
+function StagesFunnel() {
   const toast = useToast();
   const { isAdmin } = useAuth();
   const { reload: reloadStages } = useStages();
@@ -80,10 +90,8 @@ export default function FunilPage() {
           <input className="input" placeholder="Buscar cliente no funil" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         {Boolean(tags?.length) && (
-          <select className="select" style={{ width: 'auto' }} value={tagId} onChange={(e) => setTagId(e.target.value)} aria-label="Filtrar por etiqueta">
-            <option value="">Todas as etiquetas</option>
-            {tags!.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
+          <SelectMenu className="auto" value={tagId} onChange={setTagId} ariaLabel="Filtrar por etiqueta"
+            options={[{ value: '', label: 'Todas as etiquetas' }, ...tags!.map((t) => ({ value: t.id, label: t.name }))]} />
         )}
         {total > limit && <small className="muted">Mostrando os {limit} clientes com conversa mais recente (de {total}).</small>}
       </div>
@@ -125,9 +133,8 @@ export default function FunilPage() {
                     <div className="board-card-foot">
                       <span>{c.lastMessageAt ? relativeTime(c.lastMessageAt) : 'Sem conversa'}</span>
                       {/* Mover sem arrastar (celular e teclado). */}
-                      <select className="select stage-select" style={{ height: 26, fontSize: 11, maxWidth: 120 }} value={c.stageId} onChange={(e) => move(c.id, e.target.value)} aria-label={`Mover ${c.name} para`}>
-                        {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                      </select>
+                      <SelectMenu className="stage-select" style={{ height: 26, fontSize: 11, maxWidth: 120 }} value={c.stageId} onChange={(v) => move(c.id, v)} ariaLabel={`Mover ${c.name} para`}
+                        options={stages.map((s) => ({ value: s.id, label: s.name }))} />
                     </div>
                   </div>
                 ))}

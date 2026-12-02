@@ -3,10 +3,10 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Archive, ArchiveRestore, ArrowLeft, Bot, CalendarClock, Clock, Headset, MessageCircle, Search, Send, UserRound, Zap } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Bot, CalendarClock, CheckCheck, Clock, Headset, MessageCircle, Search, Send, UserRound, Zap } from 'lucide-react';
 import { useShell } from '@/components/AppShell';
 import { ClientTagsButton, ScheduleMessageModal, StageSelect, TagChip, TagChips, useStages, useTags } from '@/components/Crm';
-import { Avatar, Empty, Loading, useToast } from '@/components/ui';
+import { Avatar, Empty, Loading, useToast, SelectMenu } from '@/components/ui';
 import {
   conversationsApi, errorMessage, quickRepliesApi,
   type BotState, type Client, type Conversation, type ConversationChannel, type Message, type QuickReply, type TagRef,
@@ -28,6 +28,7 @@ function Inbox() {
   const [filter, setFilter] = useState<Filter>('todas');
   const [tagId, setTagId] = useState('');
   const [stageId, setStageId] = useState('');
+  const [readingAll, setReadingAll] = useState(false);
 
   const loadList = useCallback(() => {
     conversationsApi.list().then(setList).catch(() => {});
@@ -55,6 +56,16 @@ function Inbox() {
     if (stageId && (c.stageId ?? firstStage) !== stageId) return false;
     return `${c.name} ${c.phone}`.toLowerCase().includes(term);
   });
+  async function readAll() {
+    setReadingAll(true);
+    try {
+      const count = await conversationsApi.readAll();
+      toast(count ? `${count} ${count === 1 ? 'conversa marcada' : 'conversas marcadas'} como lida${count === 1 ? '' : 's'}.` : 'Nenhuma conversa não lida.');
+      loadList();
+      refreshBadges();
+    } catch (err) { toast(errorMessage(err), true); }
+    setReadingAll(false);
+  }
   const open = (id: string) => router.push(`/conversas?cliente=${id}`);
   const chip = (id: Filter, label: string, count?: number) => (
     <button type="button" className={`chip${filter === id ? ' on' : ''}`} onClick={() => setFilter(id)}>
@@ -78,17 +89,18 @@ function Inbox() {
           {chip('nao-lidas', 'Não lidas', counts.unread)}
           {chip('equipe', 'Com a equipe', counts.staff)}
           {chip('arquivadas', 'Arquivadas', counts.archived)}
+          {counts.unread > 0 && (
+            <button type="button" className="chip" disabled={readingAll} onClick={readAll} title="Zera as não lidas de todas as conversas">
+              <CheckCheck size={14} />Ler todas
+            </button>
+          )}
           {Boolean(tags?.length) && (
-            <select className="select" value={tagId} onChange={(e) => setTagId(e.target.value)} aria-label="Filtrar por etiqueta">
-              <option value="">Etiqueta</option>
-              {tags!.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
+            <SelectMenu className="auto" value={tagId} onChange={setTagId} ariaLabel="Filtrar por etiqueta"
+              options={[{ value: '', label: 'Etiqueta', muted: true }, ...tags!.map((t) => ({ value: t.id, label: t.name }))]} />
           )}
           {Boolean(stages?.length) && (
-            <select className="select" value={stageId} onChange={(e) => setStageId(e.target.value)} aria-label="Filtrar por etapa">
-              <option value="">Etapa</option>
-              {stages!.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            <SelectMenu className="auto" value={stageId} onChange={setStageId} ariaLabel="Filtrar por etapa"
+              options={[{ value: '', label: 'Etapa', muted: true }, ...stages!.map((s) => ({ value: s.id, label: s.name }))]} />
           )}
         </div>
         <div className="inbox-items">

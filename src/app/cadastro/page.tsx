@@ -8,7 +8,7 @@ import AuthLayout from '@/components/AuthLayout';
 import GoogleButton from '@/components/GoogleButton';
 import Logo from '@/components/Logo';
 import { Avatar, Field, FormError, PasswordInput } from '@/components/ui';
-import { authApi, errorMessage } from '@/lib/api';
+import { authApi, errorMessage, type InviteLookup } from '@/lib/api';
 import { homeFor, useAuth } from '@/lib/auth';
 import { maskPhone } from '@/lib/format';
 import { TRIAL_LABEL } from '@/lib/plans';
@@ -129,7 +129,9 @@ function EmployeeForm({ initialCode, google, onDropGoogle }: { initialCode: stri
   const [company, setCompany] = useState<string | null>(null);
   // Plano da empresa vencido: o cadastro vale, mas o acesso só libera após a renovação.
   const [planExpired, setPlanExpired] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
+  // Convite pessoal: entra direto com o perfil configurado (sem aprovação).
+  const [personal, setPersonal] = useState<InviteLookup['personal']>(null);
+  const [done, setDone] = useState<{ message: string; joined: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [accepted, setAccepted] = useState(false);
@@ -140,10 +142,11 @@ function EmployeeForm({ initialCode, google, onDropGoogle }: { initialCode: stri
     const code = form.inviteCode.replace(/[^A-Z0-9]/g, '');
     setCompany(null);
     setPlanExpired(false);
+    setPersonal(null);
     if (code.length < 6) return;
     const timer = setTimeout(() => {
       authApi.lookupInvite(code)
-        .then((r) => { setCompany(r.name); setPlanExpired(!r.subscriptionActive); })
+        .then((r) => { setCompany(r.name); setPlanExpired(!r.subscriptionActive); setPersonal(r.personal); })
         .catch(() => setCompany(''));
     }, 350);
     return () => clearTimeout(timer);
@@ -157,7 +160,7 @@ function EmployeeForm({ initialCode, google, onDropGoogle }: { initialCode: stri
     try {
       const result = await authApi.registerEmployee({ acceptTerms: true, inviteCode: form.inviteCode, name: form.name, phone: form.phone || null, ...credentialsFor(google, form) });
       clearGoogleSignup();
-      setDone(result.message);
+      setDone({ message: result.message, joined: Boolean(result.joined) });
     } catch (err) {
       setError(errorMessage(err, 'Não foi possível enviar o pedido.'));
     } finally {
@@ -170,8 +173,8 @@ function EmployeeForm({ initialCode, google, onDropGoogle }: { initialCode: stri
       <div className="stack">
         <div className="empty-icon"><CheckCircle2 size={24} /></div>
         <div>
-          <h2>Pedido enviado</h2>
-          <p className="muted" style={{ marginTop: 6 }}>{done}</p>
+          <h2>{done.joined ? 'Cadastro concluído' : 'Pedido enviado'}</h2>
+          <p className="muted" style={{ marginTop: 6 }}>{done.message}</p>
         </div>
         <Link href="/login" className="btn btn-primary btn-lg btn-block">Ir para o login</Link>
       </div>
@@ -181,7 +184,7 @@ function EmployeeForm({ initialCode, google, onDropGoogle }: { initialCode: stri
   return (
     <form className="stack" onSubmit={submit}>
       <FormError message={error} />
-      <Field label="Código da empresa" hint={company ? <>Empresa: <strong style={{ color: 'var(--ink)' }}>{company}</strong>{planExpired && '. O plano desta empresa está vencido: você pode se cadastrar, mas só vai conseguir entrar depois que o administrador renovar a assinatura.'}</> : company === '' ? 'Código não encontrado. Confira com o administrador.' : 'Peça o código ao administrador da empresa (fica na tela Equipe).'}>
+      <Field label="Código de acesso" hint={company ? <>Empresa: <strong style={{ color: 'var(--ink)' }}>{company}</strong>{personal && <> · convite de <strong style={{ color: 'var(--ink)' }}>{personal.profile}</strong>: você entra direto, sem esperar aprovação</>}{planExpired && '. O plano desta empresa está vencido: você pode se cadastrar, mas só vai conseguir entrar depois que o administrador renovar a assinatura.'}</> : company === '' ? 'Código não encontrado. Confira com o administrador.' : 'Peça o código ao administrador da empresa (fica na tela Equipe).'}>
         <div className="input-icon"><KeyRound size={17} /><input className="input" required value={form.inviteCode} onChange={(e) => set('inviteCode')(e.target.value)} placeholder="Ex.: K7M2Q9XA" style={{ letterSpacing: '.12em', fontWeight: 600 }} /></div>
       </Field>
       <div className="grid-2">
@@ -202,7 +205,7 @@ function EmployeeForm({ initialCode, google, onDropGoogle }: { initialCode: stri
       )}
       <TermsCheckbox checked={accepted} onChange={setAccepted} />
       <button className="btn btn-primary btn-lg btn-block" disabled={busy || company === ''}>
-        {busy ? <span className="spinner" /> : 'Pedir acesso'}
+        {busy ? <span className="spinner" /> : personal ? 'Concluir cadastro' : 'Pedir acesso'}
       </button>
     </form>
   );
@@ -238,7 +241,7 @@ function SignupPage() {
         <p className="muted" style={{ marginTop: 8 }}>
           {kind === 'empresa'
             ? `Teste grátis por ${TRIAL_LABEL}, sem cartão. Conecte o WhatsApp e deixe o bot agendar por você.`
-            : 'Informe o código da empresa. O administrador aprova o seu acesso.'}
+            : initialCode ? 'Complete seu cadastro para entrar na equipe.' : 'Informe o código de acesso que o administrador passou.'}
         </p>
       </div>
       <div className="segmented" style={{ width: '100%' }}>

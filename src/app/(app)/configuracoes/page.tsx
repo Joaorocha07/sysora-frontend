@@ -8,7 +8,7 @@ import AccountForm from '@/components/AccountForm';
 import AppNotifications from '@/components/AppNotifications';
 import PrivacyCard from '@/components/PrivacyCard';
 import MyTeams from '@/components/MyTeams';
-import { Field, FormError, Loading, PageHead, Switch, useToast, DocumentInput } from '@/components/ui';
+import { Field, FormError, Loading, PageHead, Switch, useToast, DocumentInput, SelectMenu } from '@/components/ui';
 import { errorMessage, settingsApi, type CompanyProfile, type Settings } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { WEEKDAYS, maskPhone } from '@/lib/format';
@@ -97,9 +97,8 @@ function HoursForm({ settings, onSaved }: { settings: Settings; onSaved: (s: Set
       </div>
       <div className="grid-2">
         <Field label="Intervalo entre horários" hint="De quanto em quanto tempo o bot oferece horários (ex.: 09:00, 09:30...).">
-          <select className="select" value={draft.slotMinutes} onChange={(e) => set('slotMinutes', Number(e.target.value))}>
-            {[10, 15, 20, 30, 45, 60, 90, 120].map((m) => <option key={m} value={m}>{m} minutos</option>)}
-          </select>
+          <SelectMenu value={String(draft.slotMinutes)} onChange={(v) => set('slotMinutes', Number(v))}
+            options={[10, 15, 20, 30, 45, 60, 90, 120].map((m) => ({ value: String(m), label: `${m} minutos` }))} />
         </Field>
         <Field label="Atendimentos ao mesmo tempo" hint="Quantos clientes podem ser atendidos no mesmo horário (ex.: nº de profissionais).">
           <input className="input" type="number" min={1} max={50} value={draft.slotCapacity} onChange={(e) => set('slotCapacity', Number(e.target.value))} />

@@ -7,7 +7,7 @@ import { CalendarClock, MessageSquareReply, Pencil, Plus, Repeat2, Search, Spark
 import { AiPlanBadge, useAiPlan } from '@/components/AiPlanLock';
 import { ColorPicker, SCHEDULED_STATUS, ScheduleMessageModal, TagChip, scheduledWhen, useTags } from '@/components/Crm';
 import { useUnsavedChanges } from '@/components/UnsavedChanges';
-import { Avatar, ConfirmDialog, Empty, Field, FormError, Loading, Modal, PageHead, Switch, useToast } from '@/components/ui';
+import { Avatar, ConfirmDialog, Empty, Field, FormError, Loading, Modal, PageHead, Switch, useToast, SelectMenu } from '@/components/ui';
 import {
   clientsApi, errorMessage, followUpApi, quickRepliesApi, reactivationApi, scheduledMessagesApi, tagsApi,
   type Client, type FollowUpStep, type QuickReply, type Reactivation, type ScheduledMessage, type ScheduledStatus, type Tag, type TagColor,
@@ -522,9 +522,8 @@ function ReactivationCard({ onScheduled }: { onScheduled: () => void }) {
           description={`Até ${data.dailyLimit} por dia, uma por minuto, só em dia e horário de atendimento. Só para quem já conversou com a empresa pelo WhatsApp, sem horário marcado nem atendimento no período, e que não respondeu PARAR. A mesma pessoa só recebe de novo depois do mesmo prazo.`}
         />
         <Field label="Quem não manda mensagem há">
-          <select className="select" style={{ maxWidth: 220 }} value={days} disabled={!isAdmin} onChange={(e) => setDays(Number(e.target.value))}>
-            {REACTIVATION_DAYS.map((d) => <option key={d} value={d}>{d} dias</option>)}
-          </select>
+          <SelectMenu style={{ maxWidth: 220 }} value={String(days)} disabled={!isAdmin} onChange={(v) => setDays(Number(v))}
+            options={REACTIVATION_DAYS.map((d) => ({ value: String(d), label: `${d} dias` }))} />
         </Field>
 
         {isAdmin && (
@@ -784,11 +783,8 @@ function FollowUpTab() {
                     onChange={(e) => update(i, { delayMinutes: Math.max(1, Number(e.target.value) || 1) * UNIT_MINUTES[unit] })}
                     aria-label="Tempo"
                   />
-                  <select className="select" value={unit} disabled={!isAdmin} onChange={(e) => update(i, { delayMinutes: amount * UNIT_MINUTES[e.target.value as Unit] })} aria-label="Unidade">
-                    <option value="min">minutos</option>
-                    <option value="h">horas</option>
-                    <option value="d">dias</option>
-                  </select>
+                  <SelectMenu className="auto" value={unit} disabled={!isAdmin} ariaLabel="Unidade" onChange={(v) => update(i, { delayMinutes: amount * UNIT_MINUTES[v as Unit] })}
+                    options={[{ value: 'min', label: 'minutos' }, { value: 'h', label: 'horas' }, { value: 'd', label: 'dias' }]} />
                   <small>sem resposta do cliente</small>
                 </div>
                 <span className="spacer" />

@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Bot, Cake, CalendarClock, CalendarPlus, Link2, Mail, MessageCircle, Pencil, Phone, StickyNote, Trash2, X } from 'lucide-react';
 import BookingLinkModal from '@/components/BookingLinkModal';
+import { ClientSubscriptionsCard, useSubscriptionsMode } from '@/components/ClientSubscriptions';
 import AppointmentDetails from '@/components/AppointmentDetails';
 import AppointmentModal from '@/components/AppointmentModal';
 import ClientFormModal from '@/components/ClientFormModal';
@@ -27,6 +28,11 @@ export default function ClienteDetalhePage() {
   const [scheduled, setScheduled] = useState<ScheduledMessage[]>([]);
   const [messageModal, setSchedulingMessage] = useState<ScheduledMessage | 'new' | null>(null);
   const [sharingLink, setSharingLink] = useState(false);
+  // Empresa que vende assinaturas (liberadas pelo admin master, ex.: contas
+  // de acesso): não usa agenda. No perfil, as assinaturas entram no lugar dos
+  // agendamentos. null = ainda carregando (não mostra nenhum dos dois).
+  const subscriptionsMode = useSubscriptionsMode();
+  const showScheduling = subscriptionsMode === false;
 
   const load = useCallback(() => {
     clientsApi.get(id).then(setClient).catch((err) => { toast(errorMessage(err), true); router.replace('/clientes'); });
@@ -103,12 +109,12 @@ export default function ClienteDetalhePage() {
               <ClientTagsButton clientId={client.id} value={(client.tags ?? []).map((t) => t.id)} onSaved={(tags) => setClient({ ...client, tags })} />
             </div>
           </div>
-          <div className="grid-2" style={{ gap: 10 }}>
+          {showScheduling && <div className="grid-2" style={{ gap: 10 }}>
             <div className="card" style={{ boxShadow: 'none', padding: 14 }}><small>Atendimentos</small><strong style={{ display: 'block', fontSize: 22, fontFamily: 'var(--display)' }}>{client.appointments.filter((a) => a.status === 'COMPLETED').length}</strong></div>
             <div className="card" style={{ boxShadow: 'none', padding: 14 }}><small>Total gasto</small><strong style={{ display: 'block', fontSize: 22, fontFamily: 'var(--display)' }}>{money(spent)}</strong></div>
-          </div>
+          </div>}
           <div className="stack-sm">
-            <button type="button" className="btn btn-primary btn-block" onClick={() => setScheduling(true)}><CalendarPlus size={16} />Agendar</button>
+            {showScheduling && <button type="button" className="btn btn-primary btn-block" onClick={() => setScheduling(true)}><CalendarPlus size={16} />Agendar</button>}
             {client.whatsappId && (
               <Link href={`/conversas?cliente=${client.id}`} className="btn btn-outline btn-block">
                 <MessageCircle size={16} />Conversa{client.lastMessageAt ? ` · ${relativeTime(client.lastMessageAt)}` : ''}
@@ -117,7 +123,7 @@ export default function ClienteDetalhePage() {
             {client.whatsappId && (
               <button type="button" className="btn btn-outline btn-block" onClick={() => setSchedulingMessage('new')}><CalendarClock size={16} />Agendar mensagem</button>
             )}
-            <button type="button" className="btn btn-outline btn-block" onClick={() => setSharingLink(true)}><Link2 size={16} />Link de agendamento</button>
+            {showScheduling && <button type="button" className="btn btn-outline btn-block" onClick={() => setSharingLink(true)}><Link2 size={16} />Link de agendamento</button>}
             <div className="row">
               <button type="button" className="btn btn-ghost btn-sm" style={{ flex: 1 }} onClick={() => setEditing(true)}><Pencil size={15} />Editar</button>
               {isAdmin && <button type="button" className="btn btn-ghost btn-sm" style={{ flex: 1 }} onClick={() => setRemoving(true)}><Trash2 size={15} />Excluir</button>}
@@ -126,6 +132,8 @@ export default function ClienteDetalhePage() {
         </div>
 
         <div className="stack">
+          {subscriptionsMode && <ClientSubscriptionsCard client={client} />}
+          {showScheduling && <>
           <div className="card">
             <div className="card-head"><div><h2>Próximos agendamentos</h2></div></div>
             {upcoming.length ? (
@@ -142,6 +150,7 @@ export default function ClienteDetalhePage() {
               <Empty icon={<CalendarPlus size={22} />} title="Sem histórico" text="Os atendimentos deste cliente vão aparecer aqui." />
             )}
           </div>
+          </>}
           {scheduled.length > 0 && (
             <div className="card">
               <div className="card-head"><div><h2>Mensagens agendadas</h2><p>Programadas pela equipe para este cliente</p></div></div>
@@ -186,7 +195,7 @@ export default function ClienteDetalhePage() {
       {removing && (
         <ConfirmDialog
           title="Excluir cliente?"
-          message={`${client.name} será removido junto com os agendamentos e a conversa. Essa ação não pode ser desfeita.`}
+          message={`${client.name} será removido junto com ${subscriptionsMode ? 'as assinaturas' : 'os agendamentos'} e a conversa. Essa ação não pode ser desfeita.`}
           confirmLabel="Excluir cliente"
           danger
           onConfirm={remove}

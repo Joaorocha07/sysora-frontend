@@ -6,7 +6,7 @@ import {
   ArrowDown, ArrowUp, CalendarDays, CheckCircle2, Clock, CornerDownLeft, Flag, Hand, ImageOff, KeyRound, Link2, ListTree, MessageSquare, PenLine, Play, Plus, RotateCcw, Save, Send,
   Sparkles, Tag, Trash2, TriangleAlert, Undo2, Zap,
 } from 'lucide-react';
-import { ConfirmDialog, Field, Loading, Modal, useToast } from '@/components/ui';
+import { ConfirmDialog, Field, Loading, Modal, useToast, SelectMenu } from '@/components/ui';
 import { useConfirmLeave, useUnsavedChanges } from '@/components/UnsavedChanges';
 import { AiPlanBadge, AiPlanNotice, soraPercent, useAiPlan, useSoraPlan } from '@/components/AiPlanLock';
 import {
@@ -840,9 +840,8 @@ function NodeEditor({ root, node, parent, depth, vars, codesEnabled, onClose, on
 
           {draft.type === 'action' && (
             <Field label="Função">
-              <select className="select" value={draft.action ?? 'agendar'} onChange={(e) => set({ action: e.target.value as FlowAction })}>
-                {(Object.keys(ACTIONS) as FlowAction[]).filter((a) => !['codigo', 'trocar'].includes(a) || codesEnabled || draft.action === a).map((a) => <option key={a} value={a}>{ACTIONS[a].label} — {ACTIONS[a].flow}</option>)}
-              </select>
+              <SelectMenu value={draft.action ?? 'agendar'} onChange={(v) => set({ action: v as FlowAction })}
+                options={(Object.keys(ACTIONS) as FlowAction[]).filter((a) => !['codigo', 'trocar'].includes(a) || codesEnabled || draft.action === a).map((a) => ({ value: a, label: ACTIONS[a].label, hint: ACTIONS[a].flow }))} />
             </Field>
           )}
 
@@ -878,10 +877,8 @@ function NodeEditor({ root, node, parent, depth, vars, codesEnabled, onClose, on
 
           {draft.type === 'message' && (
             <Field label="Depois da mensagem">
-              <select className="select" value={draft.next ?? 'menu'} onChange={(e) => set({ next: e.target.value as 'menu' | 'parent' })}>
-                <option value="menu">Mostrar o menu principal</option>
-                {parent && parent.id !== root.id && <option value="parent">Mostrar o menu anterior (“{parent.label}”)</option>}
-              </select>
+              <SelectMenu value={draft.next ?? 'menu'} onChange={(v) => set({ next: v as 'menu' | 'parent' })}
+                options={[{ value: 'menu', label: 'Mostrar o menu principal' }, ...(parent && parent.id !== root.id ? [{ value: 'parent', label: `Mostrar o menu anterior (“${parent.label}”)` }] : [])]} />
             </Field>
           )}
 

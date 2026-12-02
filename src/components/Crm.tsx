@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { CalendarClock, Check, Plus, Search, Sparkles, StickyNote, Tag as TagIcon, Trash2, Undo2 } from 'lucide-react';
 import { AiPlanBadge, useAiPlan } from './AiPlanLock';
-import { Empty, Field, FormError, Modal, useToast } from './ui';
+import { Empty, Field, FormError, Modal, SelectMenu, useToast } from './ui';
 import {
   clientsApi, errorMessage, pipelineApi, scheduledMessagesApi, tagsApi,
   type ClientNote, type PipelineStage, type ScheduledMessage, type Tag, type TagColor, type TagRef,
@@ -199,12 +199,12 @@ export function StageSelect({ clientId, value, onSaved }: { clientId: string; va
   if (!stages?.length) return null;
   const current = value ?? stages[0].id;
   return (
-    <select
-      className="select stage-select"
+    <SelectMenu
+      className="stage-select"
       value={current}
-      aria-label="Etapa do funil"
-      onChange={async (e) => {
-        const stageId = e.target.value;
+      ariaLabel="Etapa do funil"
+      options={stages.map((s: PipelineStage) => ({ value: s.id, label: s.name }))}
+      onChange={async (stageId) => {
         try {
           await pipelineApi.move(clientId, stageId);
           onSaved(stageId);
@@ -212,9 +212,7 @@ export function StageSelect({ clientId, value, onSaved }: { clientId: string; va
           toast(errorMessage(err), true);
         }
       }}
-    >
-      {stages.map((s: PipelineStage) => <option key={s.id} value={s.id}>{s.name}</option>)}
-    </select>
+    />
   );
 }
 

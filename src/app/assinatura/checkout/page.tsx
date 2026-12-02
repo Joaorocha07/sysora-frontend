@@ -18,7 +18,7 @@ import { useAuth } from '@/lib/auth';
 import { isValidCpf, maskCpf } from '@/lib/document';
 import { money } from '@/lib/format';
 import { YEARLY_DISCOUNT_PERCENT } from '@/lib/plans';
-import { FormError, Loading } from '@/components/ui';
+import { FormError, Loading, SelectMenu } from '@/components/ui';
 
 if (typeof window !== 'undefined' && process.env.NEXT_PUBLIC_MP_PUBLIC_KEY) {
   initMercadoPago(process.env.NEXT_PUBLIC_MP_PUBLIC_KEY, { locale: 'pt-BR' });
@@ -469,17 +469,16 @@ function CheckoutContent() {
                       <span>Parcelas</span>
                       <div className="input-icon">
                         <Banknote size={17} />
-                        <select
-                          className="select"
-                          value={installments}
-                          onChange={(e) => setInstallments(Number(e.target.value))}
+                        <SelectMenu
+                          value={String(installments)}
+                          onChange={(v) => setInstallments(Number(v))}
                           disabled={!cardInstallments}
                           style={{ paddingLeft: 44 }}
-                        >
-                          {cardInstallments
-                            ? cardInstallments.options.map((o) => <option key={o.installments} value={o.installments}>{o.label}</option>)
-                            : <option value={1}>{cardUnknown ? 'Cartão não reconhecido' : bin ? 'Buscando parcelas...' : 'Digite o número do cartão para ver as parcelas'}</option>}
-                        </select>
+                          ariaLabel="Parcelas"
+                          options={cardInstallments
+                            ? cardInstallments.options.map((o) => ({ value: String(o.installments), label: o.label }))
+                            : [{ value: '1', label: cardUnknown ? 'Cartão não reconhecido' : bin ? 'Buscando parcelas...' : 'Digite o número do cartão para ver as parcelas', muted: true }]}
+                        />
                       </div>
                     </label>
                   )}

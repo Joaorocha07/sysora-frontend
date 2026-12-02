@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
   AlertTriangle, ArrowUpRight, Building2, CalendarDays, ChevronDown, ClipboardList, CreditCard, Eye, LayoutDashboard, LogOut, Menu, MessageCircle, QrCode,
-  Repeat, Settings, ShieldCheck, Sparkles, SquareKanban, Tags, Users, UserCog, X, Zap,
+  Repeat, Settings, ShieldCheck, Sparkles, SquareKanban, Tags, Users, UserCog, Wallet, X, Zap,
 } from 'lucide-react';
 import Logo from './Logo';
 import LogoutDialog from './LogoutDialog';
@@ -13,11 +13,12 @@ import ThemeToggle from './ThemeToggle';
 import { useConfirmLeave } from './UnsavedChanges';
 import { Avatar, Loading, Modal, useToast } from './ui';
 import {
-  authApi, conversationsApi, errorMessage, settingsApi, subscribeNotice, subscribeSubscriptionBlocked, surveyApi, usersApi, whatsappApi, type CompanyChoice, type Subscription,
+  authApi, conversationsApi, errorMessage, settingsApi, subscribeNotice, subscribeSubscriptionBlocked, surveyApi, usersApi, whatsappApi, type CompanyChoice, type MyAccess, type Subscription,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { demoMode } from '@/lib/demo';
 import { registerServiceWorker } from '@/lib/pwa';
+import { screenKey } from '@/lib/screens';
 import { ROLE_LABELS, firstName } from '@/lib/format';
 
 // Dias até o fim do teste grátis (arredondado para cima).
@@ -73,6 +74,8 @@ const MAIN_NAV: NavItem[] = [
 // Só nas empresas liberadas pelo admin master (settings.clientSubscriptionsEnabled):
 // entra no lugar da Agenda (a empresa vende por mês e não usa horários).
 const SUBSCRIBERS_NAV: NavItem = { href: '/assinantes', label: 'Assinaturas', icon: Repeat };
+// Também só nessas empresas (ex.: Hype), no menu Gestão: lucro, gastos e contas a pagar.
+const FINANCE_NAV: NavItem = { href: '/financeiro', label: 'Financeiro', icon: Wallet, adminOnly: true };
 const ADMIN_NAV: NavItem[] = [
   { href: '/whatsapp', label: 'WhatsApp', icon: QrCode, adminOnly: true },
   { href: '/sora', label: 'Sora', icon: Sparkles, adminOnly: true },
@@ -82,7 +85,7 @@ const ADMIN_NAV: NavItem[] = [
   // Liberada mesmo com a assinatura vencida (é onde o cliente regulariza).
   { href: '/assinatura', label: 'Assinatura', icon: CreditCard },
 ];
-const ALL_NAV = [...MAIN_NAV, SUBSCRIBERS_NAV, ...ADMIN_NAV];
+const ALL_NAV = [...MAIN_NAV, SUBSCRIBERS_NAV, FINANCE_NAV, ...ADMIN_NAV];
 
 // Contadores do menu, compartilhados com as páginas (ex.: conversa lida).
 type ShellState = { unread: number; pendingUsers: number; whatsappConnected: boolean | null; refreshBadges: () => void };
@@ -101,6 +104,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const [pendingUsers, setPendingUsers] = useState(0);
   const [whatsappConnected, setWhatsappConnected] = useState<boolean | null>(null);
   const [subscribersOn, setSubscribersOn] = useState(false);
+  // Telas liberadas para quem está logado (null = ainda carregando).
+  const [access, setAccess] = useState<MyAccess | null>(null);
   const [demo, setDemo] = useState(false);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   // Convite da pesquisa inicial: aparece uma vez, no login (depois, só o aviso no painel).
@@ -108,7 +113,20 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const confirmLeave = useConfirmLeave();
 
   const current = ALL_NAV.find((n) => pathname === n.href || pathname.startsWith(`${n.href}/`));
-  const forbidden = Boolean(current?.adminOnly && !isAdmin);
+  // Tela liberada? Dono (e admin master) vê tudo; sócio e funcionário, só as
+  // telas que o dono (ou o sócio, para funcionários) liberou. A assinatura da
+  // Sysora fica só com o dono. Configurações sempre abre (aba Minha conta).
+  const allowed = useCallback((href: string) => {
+    if (!access || access.owner) return true;
+    const key = screenKey(href);
+    if (key === 'assinatura') return false;
+    if (key === 'configuracoes' && !isAdmin) return true;
+    return !access.screens || access.screens.includes(key);
+  }, [access, isAdmin]);
+  const mainNav = (subscribersOn ? MAIN_NAV.map((n) => (n.href === '/agenda' ? SUBSCRIBERS_NAV : n)) : MAIN_NAV).filter((n) => allowed(n.href));
+  const adminNav = (subscribersOn ? [FINANCE_NAV, ...ADMIN_NAV] : ADMIN_NAV).filter((n) => allowed(n.href));
+  const home = mainNav[0]?.href ?? adminNav[0]?.href ?? '/configuracoes';
+  const forbidden = Boolean(current?.adminOnly && !isAdmin) || Boolean(current && !allowed(current.href));
 
   useEffect(() => { setDemo(Boolean(demoMode())); }, [status]);
   // App instalável e notificações (public/sw.js).
@@ -118,8 +136,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (status === 'unauthenticated') router.replace('/login');
     else if (status === 'authenticated' && !company) router.replace(user?.isSuperAdmin ? '/master' : '/login');
-    else if (status === 'authenticated' && forbidden) router.replace('/painel');
-  }, [status, company, user, forbidden, router]);
+    else if (status === 'authenticated' && access && forbidden) router.replace(home === pathname ? '/configuracoes' : home);
+  }, [status, company, user, forbidden, access, home, pathname, router]);
 
   // A API recusou uma alteração por assinatura vencida (ex.: venceu com o sistema
   // aberto): recarrega a sessão para a barra de aviso aparecer. A própria tela
@@ -163,9 +181,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
     refreshBadges();
     authApi.companies().then(setCompanies).catch(() => {});
     settingsApi.get().then((r) => setSubscribersOn(Boolean(r.settings.clientSubscriptionsEnabled))).catch(() => setSubscribersOn(false));
+    // Sem resposta: segue com a visão do perfil (a API continua protegendo o resto).
+    usersApi.access().then(setAccess).catch(() => setAccess({ owner: isAdmin, partner: false, screens: null }));
     const timer = setInterval(refreshBadges, 30_000);
     return () => clearInterval(timer);
-  }, [status, company, refreshBadges]);
+  }, [status, company, refreshBadges, isAdmin]);
 
   useEffect(() => { setNavOpen(false); setMenu(null); }, [pathname]);
 
@@ -189,7 +209,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     confirmLeave(() => setConfirmingLogout(true));
   }
 
-  if (status !== 'authenticated' || !company || !user || forbidden) return <Loading />;
+  if (status !== 'authenticated' || !company || !user || forbidden || !access) return <Loading />;
 
   const canSwitch = user.isSuperAdmin || companies.length > 1;
   const navLink = ({ href, label, icon: Icon }: NavItem) => {
@@ -213,11 +233,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <Logo kind="wordmark" tone="white" className="word" />
           </div>
           <div className="nav-label">Principal</div>
-          <nav className="nav">{(subscribersOn ? MAIN_NAV.map((n) => (n.href === '/agenda' ? SUBSCRIBERS_NAV : n)) : MAIN_NAV).map(navLink)}</nav>
-          {isAdmin && (
+          <nav className="nav">{mainNav.map(navLink)}</nav>
+          {isAdmin && adminNav.length > 0 && (
             <>
               <div className="nav-label">Gestão</div>
-              <nav className="nav">{ADMIN_NAV.map(navLink)}</nav>
+              <nav className="nav">{adminNav.map(navLink)}</nav>
             </>
           )}
           <div className="sidebar-bottom">
@@ -233,7 +253,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <Avatar name={user.name} src={user.avatarUrl} size="sm" />
               <div style={{ minWidth: 0 }}>
                 <strong>{user.name}</strong>
-                <small>{user.isSuperAdmin ? 'Admin master' : role ? ROLE_LABELS[role] : ''}</small>
+                <small>{user.isSuperAdmin ? 'Admin master' : access.partner ? 'Sócio' : role ? ROLE_LABELS[role] : ''}</small>
               </div>
               <button type="button" className="icon-btn" onClick={signOut} aria-label="Sair" title="Sair"><LogOut size={17} /></button>
             </div>

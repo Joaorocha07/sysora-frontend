@@ -6,7 +6,7 @@ import { Bell, Bot, Check, Headset, KeyRound, Link2Off, MessageSquareText, QrCod
 import { useShell } from '@/components/AppShell';
 import { BotFlowEditor } from '@/components/BotFlowEditor';
 import { EmailCodes } from '@/components/EmailCodes';
-import { ConfirmDialog, Field, Loading, PageHead, Switch, useToast } from '@/components/ui';
+import { ConfirmDialog, Field, Loading, PageHead, Switch, useToast, SelectMenu } from '@/components/ui';
 import { useConfirmLeave, useUnsavedChanges } from '@/components/UnsavedChanges';
 import { AiPlanNotice, useAiPlan } from '@/components/AiPlanLock';
 import { OfficialConnect, OfficialConnected, formatWaPhone } from '@/components/WhatsAppOfficial';
@@ -366,9 +366,8 @@ function BotSettings({ tab, onOpenFlow }: { tab: Exclude<Tab, 'conexao' | 'fluxo
             <Switch checked={draft.hourReminderEnabled} onChange={(v) => set('hourReminderEnabled', v)} label="Aviso pouco antes do horário" description="Se o cliente ainda não confirmou, também pede confirmação." />
             {draft.hourReminderEnabled && (
               <Field label="Antecedência" hint={duration(draft.hourReminderMinutes)}>
-                <select className="select" value={draft.hourReminderMinutes} onChange={(e) => set('hourReminderMinutes', Number(e.target.value))}>
-                  {[30, 60, 90, 120, 180, 240].map((m) => <option key={m} value={m}>{duration(m)} antes</option>)}
-                </select>
+                <SelectMenu value={String(draft.hourReminderMinutes)} onChange={(v) => set('hourReminderMinutes', Number(v))}
+                  options={[30, 60, 90, 120, 180, 240].map((m) => ({ value: String(m), label: `${duration(m)} antes` }))} />
               </Field>
             )}
             <Field label="Mensagem do aviso" hint={`Use ${VARS}.`}><textarea className="textarea" {...text('hourReminderMessage')} /></Field>
@@ -380,9 +379,8 @@ function BotSettings({ tab, onOpenFlow }: { tab: Exclude<Tab, 'conexao' | 'fluxo
             <Field label="Transferência para a equipe" hint="Quando o cliente escolhe “Falar com a equipe”. O bot fica em silêncio até alguém responder."><textarea className="textarea" {...text('handoffMessage')} /></Field>
             <Switch checked={draft.pauseOnStaffReply} onChange={(v) => set('pauseOnStaffReply', v)} label="Pausar o bot quando a equipe responder" description="Vale para respostas pela Sysora e pelo celular." />
             <Field label="Encerrar o atendimento humano após" hint="Sem mensagens da equipe nesse período, o bot encerra o atendimento e volta a responder.">
-              <select className="select" value={draft.humanTimeoutMinutes} onChange={(e) => set('humanTimeoutMinutes', Number(e.target.value))}>
-                {[10, 15, 30, 60, 120, 240, 480, 1440].map((m) => <option key={m} value={m}>{duration(m)}</option>)}
-              </select>
+              <SelectMenu value={String(draft.humanTimeoutMinutes)} onChange={(v) => set('humanTimeoutMinutes', Number(v))}
+                options={[10, 15, 30, 60, 120, 240, 480, 1440].map((m) => ({ value: String(m), label: duration(m) }))} />
             </Field>
             <Field label="Mensagem de encerramento" hint="Use {nome}."><textarea className="textarea" {...text('humanEndMessage')} /></Field>
           </>

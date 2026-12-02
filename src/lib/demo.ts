@@ -10,6 +10,8 @@ import { demoClientFilter, demoCrm, withCrm } from './demoCrm';
 export type DemoMode = 'empresa' | 'master';
 // Configuração "cadastro pelo site" do painel master na demonstração.
 let demoPublicSignup = true;
+// Grupos de produto da demo (em memória).
+let demoGroups: { id: string; name: string }[] = [];
 const KEY = 'sysora-demo';
 const COMPANY_KEY = 'sysora-demo-company';
 
@@ -510,6 +512,28 @@ function route(method: string, path: string, query: URLSearchParams, body: Body)
     const base = description?.trim() || `${name} com atendimento cuidadoso e profissional.`;
     return { description: `${base.replace(/[.!]*$/, '')}. Agende pelo WhatsApp e garanta seu horário! ✨`.slice(0, 300) };
   }
+  // Grupos de produto (só em memória na demo).
+  if (path === '/services/groups' && method === 'GET') {
+    return { groups: [...demoGroups].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')).map((g) => ({ ...g, _count: { services: d.services.filter((s) => s.productGroupId === g.id).length } })) };
+  }
+  if (path === '/services/groups' && method === 'POST') {
+    const name = String(body.name).trim();
+    if (demoGroups.some((g) => g.name.toLowerCase() === name.toLowerCase())) fail('Já existe um grupo com esse nome.', 409);
+    const group = { id: id(), name };
+    demoGroups.push(group);
+    return { group };
+  }
+  if ((r = m(/^\/services\/groups\/([^/]+)$/))) {
+    const group = demoGroups.find((g) => g.id === r![1]) ?? fail('Grupo não encontrado.', 404);
+    if (method === 'DELETE') {
+      demoGroups = demoGroups.filter((g) => g !== group);
+      d.services.forEach((s) => { if (s.productGroupId === group.id) { s.productGroupId = null; s.group = null; } });
+      return undefined;
+    }
+    group.name = String(body.name).trim();
+    d.services.forEach((s) => { if (s.productGroupId === group.id) s.group = { ...group }; });
+    return { group };
+  }
   if (path === '/services' && method === 'GET') return { services: [...d.services].sort((a, b) => a.position - b.position).map(withCount) };
   if (path === '/services' && method === 'POST') {
     if (d.services.some((s) => s.name.toLowerCase() === String(body.name).toLowerCase())) fail('Já existe um serviço com esse nome.', 409);
@@ -522,6 +546,7 @@ function route(method: string, path: string, query: URLSearchParams, body: Body)
     const service = d.services.find((s) => s.id === r![1]) ?? fail('Serviço não encontrado.', 404);
     if (method === 'DELETE') { d.services = d.services.filter((s) => s !== service); return undefined; }
     Object.assign(service, body);
+    if ('productGroupId' in body) { const g = demoGroups.find((x) => x.id === body.productGroupId); service.group = g ? { ...g } : null; }
     return { service };
   }
 

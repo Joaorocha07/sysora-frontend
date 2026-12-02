@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ChevronLeft, ChevronRight, HandCoins, Pencil, Plus, Receipt, RefreshCw, Sparkles, Trash2, TrendingUp } from 'lucide-react';
-import { ConfirmDialog, Empty, Field, FormError, Loading, Modal, PageHead, Switch, useToast } from '@/components/ui';
+import { ConfirmDialog, Empty, Field, FormError, Loading, Modal, PageHead, Switch, useToast, SelectMenu } from '@/components/ui';
 import { adminApi, errorMessage, type Expense, type ExpenseCategory, type ExpensesSummary } from '@/lib/api';
 import { brDate, centsToMoneyInput, maskMoney, money, parseMoney } from '@/lib/format';
 
@@ -108,9 +108,8 @@ function ExpenseModal({ expense, month, onClose, onSaved }: { expense: Expense |
         <div className="grid-2">
           <Field label="Valor (R$)"><input className="input" inputMode="numeric" required value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: maskMoney(e.target.value) }))} placeholder="0,00" /></Field>
           <Field label="Categoria">
-            <select className="input" value={form.category} onChange={set('category')}>
-              {(Object.keys(CATEGORY_LABEL) as ExpenseCategory[]).map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
-            </select>
+            <SelectMenu value={form.category} onChange={(v) => set('category')({ target: { value: v } })}
+              options={(Object.keys(CATEGORY_LABEL) as ExpenseCategory[]).map((c) => ({ value: c, label: CATEGORY_LABEL[c] }))} />
           </Field>
         </div>
         <Switch checked={recurring} onChange={setRecurring} label="Gasto mensal" description="Assinaturas e serviços que se repetem todo mês (servidor, banco de dados, ferramentas)." />

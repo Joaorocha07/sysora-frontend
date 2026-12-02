@@ -354,6 +354,18 @@ function BotSettings({ tab, onOpenFlow }: { tab: Exclude<Tab, 'conexao' | 'fluxo
 
         {tab === 'lembretes' && (
           <>
+            {draft.clientSubscriptionsEnabled && (
+              <>
+                <Switch
+                  checked={Boolean(draft.subscriptionNoticesEnabled)}
+                  onChange={(v) => set('subscriptionNoticesEnabled', v)}
+                  label="Avisar vencimento das assinaturas"
+                  description={`No dia seguinte ao vencimento, a partir das ${draft.reminderTime}, manda uma mensagem pedindo para renovar (uma vez por vencimento). Funciona mesmo com o bot desligado: aí ele só manda esse aviso e não responde ninguém; a resposta do cliente chega em Conversas.`}
+                />
+                <Field label="Enviar a partir de"><input className="input" type="time" style={{ maxWidth: 200 }} {...text('reminderTime')} /></Field>
+                <div className="divider" />
+              </>
+            )}
             <Switch checked={draft.reminderEnabled} onChange={(v) => set('reminderEnabled', v)} label="Lembrete na véspera" description="Pede para o cliente confirmar, remarcar ou cancelar respondendo 1, 2 ou 3." />
             {draft.reminderEnabled && (
               <div className="grid-2">

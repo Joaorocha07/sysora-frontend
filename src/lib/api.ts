@@ -141,6 +141,8 @@ export type Settings = {
   emailCodesEnabled?: boolean;
   // Assinaturas dos clientes (menu Assinaturas, no lugar da Agenda): liberado pelo admin master.
   clientSubscriptionsEnabled?: boolean;
+  // Aviso de assinatura vencida, separado do bot (funciona com ele desligado).
+  subscriptionNoticesEnabled?: boolean;
   botEnabled: boolean; autoCreateClient: boolean; askName: boolean; botAiEnabled: boolean; transcribeAudio: boolean;
   greetingMessage: string; handoffMessage: string; confirmationMessage: string;
   reminderEnabled: boolean; reminderTime: string; reminderMessage: string;

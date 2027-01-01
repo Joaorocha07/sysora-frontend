@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
-  ArrowDownRight, ArrowUpRight, Bot, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, Handshake, Pencil, Plus, Receipt, Trash2, TrendingUp, Undo2, Wallet,
+  ArrowDownRight, ArrowUpRight, Bot, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, HandCoins, Handshake, Pencil, Plus, Receipt, Trash2, TrendingUp, Undo2, Wallet,
 } from 'lucide-react';
 import { ConfirmDialog, Empty, Field, FormError, Modal, PageHead, Switch, useToast, SelectMenu } from '@/components/ui';
 import {
-  errorMessage, financeApi, settingsApi, usersApi, type BillOfMonth, type BillsOfMonth, type CompanyExpense, type FinancePartner, type FinanceSummary, type Member, type PartnerSplit,
+  errorMessage, financeApi, settingsApi, usersApi, type BillOfMonth, type BillsOfMonth, type CashAccount, type CompanyExpense, type FinanceCash, type FinancePartner, type FinanceSummary, type Member, type PartnerSplit, type Payout,
 } from '@/lib/api';
 import { addDays, addMonths, brDate, centsToMoneyInput, endOfMonth, maskMoney, money, monthLabel, parseMoney, startOfMonth, today } from '@/lib/format';
 
@@ -15,7 +15,8 @@ import { addDays, addMonths, brDate, centsToMoneyInput, endOfMonth, maskMoney, m
 // - contas a pagar com o dia de vencimento: marcar como paga já registra o gasto;
 // - gastos avulsos;
 // - sócios: lucro e despesa divididos a partir da data de entrada de cada um.
-//   O sócio logado vê só a partir da entrada dele, sem editar nada.
+//   O sócio logado vê só a partir da entrada dele, sem editar nada;
+// - caixa: o lucro de cada um acumulado entre os meses, menos o que foi repassado.
 
 type Preset = 'month' | 'last-month' | '7d' | '30d' | 'year' | 'custom';
 const PRESETS: { id: Exclude<Preset, 'custom'>; label: string }[] = [
@@ -60,6 +61,9 @@ export default function FinanceiroPage() {
   const [preset, setPreset] = useState<Preset>('month');
   const [range, setRange] = useState(() => rangeOf('month'));
   const [summary, setSummary] = useState<FinanceSummary | null>(null);
+  const [cash, setCash] = useState<FinanceCash | null>(null);
+  const [payingOut, setPayingOut] = useState(false);
+  const [removingPayout, setRemovingPayout] = useState<Payout | null>(null);
   const [month, setMonth] = useState(() => today().slice(0, 7));
   const [bills, setBills] = useState<BillsOfMonth | null>(null);
   const [editingBill, setEditingBill] = useState<BillOfMonth | 'new' | null>(null);
@@ -87,9 +91,13 @@ export default function FinanceiroPage() {
   const loadBills = useCallback(() => {
     financeApi.bills(month).then(setBills).catch((err) => toast(errorMessage(err), true));
   }, [month, toast]);
-  const reload = useCallback(() => { loadSummary(); if (!isPartner) loadBills(); }, [loadSummary, loadBills, isPartner]);
+  const loadCash = useCallback(() => {
+    financeApi.cash().then(setCash).catch((err) => toast(errorMessage(err), true));
+  }, [toast]);
+  const reload = useCallback(() => { loadSummary(); loadCash(); if (!isPartner) loadBills(); }, [loadSummary, loadCash, loadBills, isPartner]);
 
   useEffect(() => { if (ready) loadSummary(); }, [ready, loadSummary]);
+  useEffect(() => { if (ready) loadCash(); }, [ready, loadCash]);
   useEffect(() => { if (ready && !isPartner) loadBills(); }, [ready, isPartner, loadBills]);
 
   const pickPreset = (id: Exclude<Preset, 'custom'>) => { setPreset(id); setRange(rangeOf(id)); };
@@ -124,6 +132,18 @@ export default function FinanceiroPage() {
       toast('Conta apagada.');
       setRemovingBill(null);
       reload();
+    } catch (err) { toast(errorMessage(err), true); }
+    setBusy(false);
+  }
+
+  async function confirmRemovePayout() {
+    if (!removingPayout) return;
+    setBusy(true);
+    try {
+      await financeApi.removePayout(removingPayout.id);
+      toast('Repasse desfeito. O valor voltou para o caixa.');
+      setRemovingPayout(null);
+      loadCash();
     } catch (err) { toast(errorMessage(err), true); }
     setBusy(false);
   }
@@ -206,6 +226,8 @@ export default function FinanceiroPage() {
       )}
 
       {summary && summary.partners.length > 0 && <PartnersCard summary={summary} isPartner={isPartner} />}
+
+      {cash && <CashCard cash={cash} isPartner={isPartner} onPayout={() => setPayingOut(true)} onUndo={setRemovingPayout} />}
 
       {/* ---------- Contas a pagar (só o dono) ---------- */}
       {!isPartner && <div className="card" style={{ marginBottom: 20 }}>
@@ -338,12 +360,11 @@ export default function FinanceiroPage() {
                           <td>
                             {e.description}
                             {e.billId && <span className="badge plain soft" style={{ marginLeft: 6 }} title="Gasto registrado ao marcar a conta como paga"><CalendarClock size={13} />Conta</span>}
-                            {e.estimated && <span className="badge dashed" style={{ marginLeft: 6 }} title="Custo da conta de acesso no mês (com o custo do Catálogo), calculado porque o mês é anterior ao controle de pagamentos">Estimado</span>}
                             {e.category && <small className="muted" style={{ display: 'block' }}>{e.category}</small>}
                           </td>
                           <td className="mono">{money(e.amountCents)}</td>
                           <td>
-                            {!e.estimated && !isPartner && <div className="row-wrap" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                            {!isPartner && <div className="row-wrap" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
                               <button type="button" className="icon-btn" aria-label="Editar gasto" onClick={() => setEditingExpense(e)}><Pencil size={15} /></button>
                               <button type="button" className="icon-btn" aria-label="Apagar gasto" onClick={() => setRemovingExpense(e)}><Trash2 size={15} /></button>
                             </div>}
@@ -361,7 +382,26 @@ export default function FinanceiroPage() {
 
       <CategoryList />
 
-      {managingPartners && <PartnersModal onClose={() => setManagingPartners(false)} onChanged={loadSummary} />}
+      {managingPartners && <PartnersModal onClose={() => setManagingPartners(false)} onChanged={() => { loadSummary(); loadCash(); }} />}
+
+      {payingOut && cash && (
+        <PayoutModal
+          cash={cash}
+          onClose={() => setPayingOut(false)}
+          onSaved={(next, cents) => { setPayingOut(false); setCash(next); toast(`Repasse de ${money(cents)} registrado.`); }}
+        />
+      )}
+      {removingPayout && (
+        <ConfirmDialog
+          title="Desfazer repasse"
+          message={`Desfazer o repasse de ${money(removingPayout.amountCents)} para ${accountName(removingPayout, isPartner)}? O valor volta para o caixa.`}
+          confirmLabel="Desfazer"
+          danger
+          busy={busy}
+          onConfirm={confirmRemovePayout}
+          onClose={() => setRemovingPayout(null)}
+        />
+      )}
 
       {editingBill && (
         <BillModal
@@ -462,6 +502,117 @@ function SplitRows({ split: p, isPartner }: { split: PartnerSplit; isPartner: bo
         <td className="mono">{money(p.restExpensesCents)}</td>
       </tr>
     </>
+  );
+}
+
+// ---------- Caixa: o que cada um tem a receber ----------
+const accountName = (a: Pick<CashAccount, 'membershipId' | 'name'>, isPartner: boolean) => (isPartner ? 'Você' : a.membershipId === null ? 'Você (dono)' : a.name);
+
+function CashCard({ cash, isPartner, onPayout, onUndo }: { cash: FinanceCash; isPartner: boolean; onPayout: () => void; onUndo: (p: Payout) => void }) {
+  return (
+    <div className="card" style={{ marginBottom: 20 }}>
+      <div className="card-head" style={{ flexWrap: 'wrap' }}>
+        <div>
+          <h2 style={{ fontSize: 16 }}>Caixa</h2>
+          <p>{isPartner ? 'O seu lucro' : 'O lucro de cada um'} acumulado desde {brDate(cash.since)}. Não zera na virada do mês, só quando é repassado.</p>
+        </div>
+        <div className="row-wrap" style={{ alignItems: 'center' }}>
+          <strong className="mono">{money(cash.balanceCents)}</strong>
+          {!isPartner && (
+            <button type="button" className="btn btn-primary btn-sm" disabled={!cash.accounts.some((a) => a.balanceCents > 0)} onClick={onPayout}><HandCoins size={14} />Repassar valores</button>
+          )}
+        </div>
+      </div>
+      <div style={{ paddingTop: 16 }}>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Sócio</th><th className="hide-mobile">Lucro acumulado</th><th className="hide-mobile">Já repassado</th><th>No caixa</th></tr></thead>
+            <tbody>
+              {cash.accounts.map((a) => (
+                <tr key={a.membershipId ?? 'owner'}>
+                  <td><strong>{accountName(a, isPartner)}</strong><small className="muted" style={{ display: 'block' }}>{a.sharePct}% do lucro</small></td>
+                  <td className="mono hide-mobile">{money(a.earnedCents)}</td>
+                  <td className="mono hide-mobile">{money(a.paidCents)}</td>
+                  <td className="mono"><strong>{money(a.balanceCents)}</strong></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {cash.payouts.length > 0 && (
+          <>
+            <h3 style={{ fontSize: 14, padding: '20px 24px 8px' }}>Repasses feitos</h3>
+            <div className="table-wrap" style={{ maxHeight: 320, overflowY: 'auto' }}>
+              <table className="table">
+                <thead><tr><th>Data</th><th>Quem pegou</th><th>Valor</th>{!isPartner && <th />}</tr></thead>
+                <tbody>
+                  {cash.payouts.map((p) => (
+                    <tr key={p.id}>
+                      <td className="mono">{brDate(p.date)}</td>
+                      <td>{accountName(p, isPartner)}{p.notes && <small className="muted" style={{ display: 'block' }}>{p.notes}</small>}</td>
+                      <td className="mono">{money(p.amountCents)}</td>
+                      {!isPartner && <td style={{ textAlign: 'right' }}><button type="button" className="btn btn-ghost btn-sm" onClick={() => onUndo(p)}><Undo2 size={14} />Desfazer</button></td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------- Repassar valores ----------
+function PayoutModal({ cash, onClose, onSaved }: { cash: FinanceCash; onClose: () => void; onSaved: (cash: FinanceCash, cents: number) => void }) {
+  const keyOf = (a: CashAccount) => a.membershipId ?? 'owner';
+  // Já vem com o saldo inteiro; quem não pegou nada fica em branco.
+  const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(cash.accounts.map((a) => [keyOf(a), centsToMoneyInput(a.balanceCents)])));
+  const [date, setDate] = useState(today());
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const items = cash.accounts.map((a) => ({ membershipId: a.membershipId, amountCents: parseMoney(amounts[keyOf(a)] ?? '') })).filter((i) => i.amountCents > 0);
+    if (!items.length) { setError('Informe quanto cada um pegou.'); return; }
+    const over = cash.accounts.find((a) => parseMoney(amounts[keyOf(a)] ?? '') > Math.max(a.balanceCents, 0));
+    if (over) { setError(`${accountName(over, false)} tem ${money(over.balanceCents)} no caixa. Informe até esse valor.`); return; }
+    setBusy(true);
+    try {
+      const next = await financeApi.createPayout({ date, notes: notes.trim() || null, items });
+      onSaved(next, items.reduce((sum, i) => sum + i.amountCents, 0));
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Repassar valores"
+      description="Informe quanto cada um pegou. Só esse valor sai do caixa; o que sobrar continua lá."
+      onClose={onClose}
+      footer={<>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>Cancelar</button>
+        <button type="submit" form="payout-form" className="btn btn-primary" disabled={busy}>{busy && <span className="spinner" />}Confirmar repasse</button>
+      </>}
+    >
+      <form id="payout-form" className="stack" onSubmit={submit}>
+        <FormError message={error} />
+        {cash.accounts.map((a) => (
+          <Field key={keyOf(a)} label={`${accountName(a, false)} (R$)`} hint={`No caixa: ${money(a.balanceCents)}`}>
+            <input className="input" inputMode="numeric" disabled={a.balanceCents <= 0} value={amounts[keyOf(a)]} placeholder="0,00"
+              onChange={(e) => setAmounts((v) => ({ ...v, [keyOf(a)]: maskMoney(e.target.value) }))} />
+          </Field>
+        ))}
+        <Field label="Data do repasse"><input className="input" type="date" required max={today()} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label="Observação (opcional)"><input className="input" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: PIX enviado" /></Field>
+      </form>
+    </Modal>
   );
 }
 

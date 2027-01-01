@@ -630,8 +630,6 @@ export type CompanyExpense = {
   id: string; description: string; amountCents: number; date: string; category: string | null; notes: string | null;
   // Gasto criado ao marcar uma conta como paga.
   billId: string | null; billMonth: string | null;
-  // Custo de conta de acesso calculado para um mês passado (não é um lançamento: não edita nem apaga).
-  estimated?: boolean;
 };
 export type FinanceSummary = {
   from: string; to: string;
@@ -659,6 +657,12 @@ export type Bill = {
 export type BillInput = Omit<Bill, 'id' | 'serviceId'>;
 export type BillOfMonth = Bill & { month: string; dueOn: string; payment: { id: string; date: string; amountCents: number } | null };
 export type BillsOfMonth = { month: string; bills: BillOfMonth[]; totals: { totalCents: number; paidCents: number; openCents: number; overdue: number } };
+// Caixa: o que cada um tem a receber do lucro (acumula entre os meses, menos os
+// repasses). membershipId nulo = o dono. O sócio logado recebe só o dele.
+export type CashAccount = { membershipId: string | null; name: string; sharePct: number; earnedCents: number; paidCents: number; balanceCents: number };
+export type Payout = { id: string; membershipId: string | null; name: string; amountCents: number; date: string; notes: string | null };
+export type FinanceCash = { since: string; balanceCents: number; accounts: CashAccount[]; payouts: Payout[] };
+export type PayoutInput = { date?: string; notes?: string | null; items: { membershipId: string | null; amountCents: number }[] };
 export type CompanyExpenseInput = { description: string; amountCents: number; date: string; category?: string | null; notes?: string | null };
 
 export const financeApi = {
@@ -674,6 +678,9 @@ export const financeApi = {
   createExpense: (input: CompanyExpenseInput) => send<{ expense: CompanyExpense }>('POST', '/finance/expenses', input).then((r) => r.expense),
   updateExpense: (id: string, input: Partial<CompanyExpenseInput>) => send<{ expense: CompanyExpense }>('PATCH', `/finance/expenses/${id}`, input).then((r) => r.expense),
   removeExpense: (id: string) => send('DELETE', `/finance/expenses/${id}`),
+  cash: () => get<FinanceCash>('/finance/cash'),
+  createPayout: (input: PayoutInput) => send<FinanceCash>('POST', '/finance/payouts', input),
+  removePayout: (id: string) => send('DELETE', `/finance/payouts/${id}`),
   // Sócio logado (nulo = dono/admin com a visão completa).
   me: () => get<{ partner: FinancePartner | null }>('/finance/me').then((r) => r.partner),
   partners: () => get<{ partners: FinancePartner[] }>('/finance/partners').then((r) => r.partners),
